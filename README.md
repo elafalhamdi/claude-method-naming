@@ -1,21 +1,47 @@
-# Dataset (30 methods)
+# Replication package - How well does Claude suggest method names?  (CCSW 325, Part 3)
 
-* `dataset.jsonl` / `dataset.csv` - the 30 evaluation methods M01-M30 (15 Java, 15 Python) with the masked code,
-  original name, repository URL, licence, commit, file, line range and a permalink.
-* `fewshot.jsonl` - 6 methods (3 Java, 3 Python) used ONLY as solved examples in the few-shot prompt.
-  They come from files that are not used in the evaluation set.
+Study: Claude Sonnet 5.5 (`claude-sonnet-5-5`) names 30 masked Java/Python methods with 3 prompt strategies; names are scored
+with automatic metrics, a blind human survey (20 methods) and an AI judge (all 30 methods).
 
-## How it was built (scripts/01 and scripts/02)
-1. Shallow clones of 16 open-source repositories (MIT, Apache-2.0, BSD-3-Clause licences) were made on 2026-11-30; 9 of them
-   contribute methods to the final dataset (the others had too few qualifying methods).
-2. `01_extract_candidates.py` parsed every Java/Python file changed after 2026-07-01 and kept methods of 3-40 lines that are
-   not getters/setters, constructors, dunder methods, tests, `main`, `toString/equals/hashCode`, or abstract.
-   A method is kept only if `git blame` shows that EVERY line was authored and committed on or after 2026-07-01,
-   i.e. after the June 2026 training-data cutoff of Claude Sonnet 5.5. Boundary commits of the shallow clone are rejected.
-3. `02_select_dataset.py` removed all comments and docstrings, masked the name (also recursive calls) with `<MASK>`,
-   dropped generic names (e.g. `accept`, `reset`), underscore-prefixed names, methods with I/O side effects, duplicates and
-   methods with fewer than 5 code lines, then drew a seeded (seed 2026) sample per repository.
-4. All 30 methods were re-checked with a separate `git blame` pass (all lines committed 2026-07-30 .. 2026-11-27).
+```
+dataset/    dataset.jsonl, dataset.csv, fewshot.jsonl, README.md
+scripts/    01_extract_candidates.py  02_select_dataset.py   (dataset construction, already run)
+            03_run_claude.py          Claude experiment       (needs ANTHROPIC_API_KEY)
+            04_make_candidates.py     blind candidate sets + choice of the 20 survey methods
+            05_make_survey.py         Google Form (Apps Script) + preview
+            06_ai_judge.py            AI judge                (needs OPENAI_API_KEY)
+            07_metrics.py             exact match + embedding similarity
+            08_analysis.py            tables, tests, figures
+            demo.py                   live demo for the presentation
+results/    created by the scripts (raw prompts/answers, ratings, tables)
+survey/     Google Form script, survey_methods.csv, preview
+```
 
-Each record keeps the original (unmasked) name only in `original_name`; it is never sent to the model.
-Source code remains under the licence of its repository (see the `licence` field).
+## Run order
+```bash
+pip install -r requirements.txt
+cd scripts
+export ANTHROPIC_API_KEY=...            # Claude Console key
+python3 03_run_claude.py --dry-run      # look at the prompts first (no cost)
+python3 03_run_claude.py --repeat 10    # 90 requests + 30 stability re-runs
+python3 04_make_candidates.py
+python3 05_make_survey.py               # then run survey/create_google_form.gs in script.google.com
+export OPENAI_API_KEY=...
+python3 06_ai_judge.py                  # default gpt-4.1; use --model <current model> if retired
+python3 07_metrics.py
+# export the Google Form answers as results/human_responses.csv, then:
+python3 08_analysis.py
+```
+Keep `results/candidate_key.csv` away from the raters (it reveals which name is the original). Cost of a full run is
+a few US dollars at most (about 120 short requests to Claude and 30 to the judge).
+
+## No-API route (manual, via claude.ai)
+```bash
+python3 03a_export_manual_prompts.py     # writes manual/prompts_person1..5.txt (18 prompts each)
+```
+Each person pastes each prompt in a NEW chat and pastes Claude's full reply into one shared file
+`results/manual_answers.txt` using the blocks `### M01 | zero_shot` (see manual/answers_template.txt). Then:
+```bash
+python3 03b_import_manual.py ../results/manual_answers.txt "Claude Sonnet 5.5 (claude.ai)"
+```
+and continue with step 04. Record the model name shown in the app; temperature cannot be set, so report this as a deviation.
